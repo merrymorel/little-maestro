@@ -37,7 +37,14 @@
   #bookBtn,#uiBtn{ padding:calc(9px*var(--ui)) calc(13px*var(--ui)); border-radius:10px; border:2px solid var(--gold);
     background:var(--panel); color:var(--cream); font-family:inherit; font-size:calc(14px*var(--ui)); cursor:pointer; }
   #bottom{ display:flex; flex-direction:column; gap:8px; align-items:center; }
+  #seatRow{ display:flex; gap:10px; align-items:center; }
   #seats{ display:flex; gap:8px; }
+  #clearBtn{ padding:calc(8px*var(--ui)) calc(12px*var(--ui)); border-radius:8px; border:2px solid rgba(224,180,92,.6);
+    background:rgba(0,0,0,.35); color:var(--cream); font-family:inherit; font-size:calc(12px*var(--ui)); cursor:pointer; }
+  #hint{ font-size:calc(11px*var(--ui)); opacity:.6; font-style:italic; }
+  .slot u{ position:absolute; top:-6px; right:-6px; width:calc(20px*var(--ui)); height:calc(20px*var(--ui));
+    border-radius:50%; background:var(--velvet); color:#fff; border:2px solid var(--gold); text-decoration:none;
+    font-size:calc(11px*var(--ui)); display:flex; align-items:center; justify-content:center; }
   .slot{ width:calc(62px*var(--ui)); height:calc(62px*var(--ui)); border-radius:8px; border:2px dashed rgba(246,239,226,.3);
     background:rgba(0,0,0,.35); display:flex; align-items:center; justify-content:center; position:relative; cursor:pointer; }
   .slot.full{ border-style:solid; border-color:var(--gold); }
@@ -111,7 +118,8 @@
   </div>
   <div id="brief"></div>
   <div id="bottom">
-    <div id="seats"></div>
+    <div id="hint"></div>
+    <div id="seatRow"><div id="seats"></div><button id="clearBtn" title="Clear the stage">Clear</button></div>
     <button id="playBtn" class="bigbtn" disabled>Perform</button>
     <div id="stand"><div id="sections"></div><div id="instWrap"><div id="instList"></div></div></div>
   </div>
@@ -166,7 +174,7 @@ const el = { app:$('app'), start:$('start'), desks:$('desks'), seats:$('seats'),
   card:$('card'), cardBody:$('cardBody'), againBtn:$('againBtn'), repertoire:$('repertoire'), repBody:$('repBody'), repClose:$('repClose'),
   uiBtn:$('uiBtn'), uiPanel:$('uiPanel'), uiRange:$('uiRange'), uiVal:$('uiVal'), uiAuto:$('uiAuto'), uiClose:$('uiClose'),
   btnStart:$('btnStart'), instTotal:$('instTotal'), dbg:$('dbg'),
-  setBtn:$('setBtn'), setPanel:$('setPanel'), setList:$('setList'), setClose:$('setClose'), brief:$('brief'), pieceTotal:$('pieceTotal') };
+  clearBtn:$('clearBtn'), hint:$('hint'), setBtn:$('setBtn'), setPanel:$('setPanel'), setList:$('setList'), setClose:$('setClose'), brief:$('brief'), pieceTotal:$('pieceTotal') };
 const mem = {};
 const Store = {
   async get(k){
@@ -520,56 +528,59 @@ function performPiece(seats, onDone){
 function judgeEnsemble(seats){
   const R={ good:[], bad:[] };
   if(!seats.length) return { stars:0, score:0, R, name:'Silence' };
+  const P=currentPiece(), w=P.wants||{};
   const mel=seats.filter(s=>s.desk==='melody'), har=seats.filter(s=>s.desk==='harmony'), rhy=seats.filter(s=>s.desk==='rhythm');
-  let pts=38, cap=100;                                  // cap: a real fault limits the verdict, whatever else is good
-  /* 1. a piece needs a tune */
-  if(!mel.length){ pts-=26; cap=Math.min(cap,30); R.bad.push('Nobody is playing the tune.'); }
-  else if(mel.length<=2){ pts+=10; R.good.push('The melody sings clearly.'); }
-  else { pts-=8; R.bad.push('Too many players fighting over the melody.'); }
-  /* 2. can they actually play it? a tuba cannot run */
-  const clumsy=mel.filter(s=>s.inst.agility<=1);
-  if(clumsy.length){ pts-=16; cap=Math.min(cap,50); R.bad.push(`The ${clumsy[0].inst.name.toLowerCase()} cannot move that fast.`); }
-  /* 3. register spread — bass through treble, not everyone in a heap */
-  const regs=new Set(seats.map(s=>s.inst.reg));
-  pts += Math.min(14,(regs.size-1)*6);
-  if(regs.size>=3) R.good.push('The sound is spread from bass to treble.');
-  const lows=seats.filter(s=>s.inst.reg==='bass');
-  const airy=['drift'].includes(currentPiece().feel);
-  if(!lows.length && !airy){ pts-=8; R.bad.push('There is no floor under it.'); }
-  if(lows.length>=3){ pts-=10; cap=Math.min(cap,55); R.bad.push('Muddy — too much down in the cellar.'); }
-  /* 4. does anything keep time */
-  if(!rhy.length){ pts-=8; R.bad.push('It has no pulse.'); } else { pts+=8; R.good.push('The rhythm drives it along.'); }
-  /* 5. harmony: chords want two or three voices, not one and not six */
-  if(har.length===0){ pts-=6; R.bad.push('The chords are bare.'); }
-  else if(har.length<=3){ pts+=8; R.good.push('The harmony is nicely voiced.'); }
-  else { pts-=6; R.bad.push('The middle is cluttered.'); }
-  /* 6. blend: brass everywhere is a brass band, not an orchestra */
+  let pts=34, cap=100; const seen=new Set();
+  /* each underlying fault is charged once, however many rules notice it */
+  const fault=(cat, penalty, capTo, msg)=>{ if(seen.has(cat)) return; seen.add(cat);
+    pts-=penalty; if(capTo) cap=Math.min(cap,capTo); R.bad.push(msg); };
+  const praise=(bonus,msg)=>{ pts+=bonus; if(msg) R.good.push(msg); };
+
+  /* 1. a piece needs a tune, and players who can play it */
+  if(!mel.length) fault('tune',26,30,'Nobody is playing the tune.');
+  else if(mel.length<=2) praise(10,'The melody sings clearly.');
+  else fault('tune',8,null,'Too many players fighting over the melody.');
+  const needAg=Math.max(2, w.minAgility||0);
+  const slow=mel.filter(s=>s.inst.agility<needAg);
+  if(slow.length) fault('agility',14,52,`This piece moves faster than the ${slow[0].inst.name.toLowerCase()} can.`);
+
+  /* 2. register — the brief decides whether a floor is wanted */
+  const regs=new Set(seats.map(s=>s.inst.reg)), lows=seats.filter(s=>s.inst.reg==='bass');
+  praise(Math.min(14,(regs.size-1)*6), regs.size>=3?'The sound is spread from bass to treble.':null);
+  const airy=P.feel==='drift' || (w.power&&w.power[1]<=2.2);
+  const small=seats.length<=2;                              // a duo cannot cover every register — do not charge it twice
+  if(!lows.length && !airy && !small) fault('register',8,null,'There is no floor under it.');
+  if(lows.length>=3) fault('register',10,55,'Muddy — too much down in the cellar.');
+
+  /* 3. pulse — only if this piece asks for one */
+  if(rhy.length) praise(8,'The rhythm drives it along.');
+  else if(w.needRhythm) fault('rhythm',12,58,P.name+' needs a beat under it.');
+
+  /* 4. harmony */
+  if(!har.length){ if(!small) fault('harmony',6,null,'The chords are bare.'); }
+  else if(har.length<=3) praise(8,'The harmony is nicely voiced.');
+  else fault('harmony',6,null,'The middle is cluttered.');
+
+  /* 5. weight, blend and fit are all one judgement: does this suit the piece? */
+  const power=seats.reduce((a,s)=>a+s.inst.power,0)/seats.length;
   const secs={}; for(const s of seats) secs[s.inst.sec]=(secs[s.inst.sec]||0)+1;
   const nsec=Object.keys(secs).length;
-  pts += Math.min(10,(nsec-1)*4);
-  if(nsec>=3) R.good.push('The sections blend well.');
-  const wantsBrass=(currentPiece().wants||{}).favour||[];
-  if((secs.Brass||0)>=3 && !wantsBrass.includes('Brass')){ pts-=8; cap=Math.min(cap,62); R.bad.push('All brass — it blares.'); }
-  /* 7. weight: a wall of loud instruments with nothing delicate */
-  const power=seats.reduce((a,s)=>a+s.inst.power,0)/seats.length;
-  if(power>3.4){ pts-=6; R.bad.push('Relentlessly loud.'); }
-  else if(power<1.3){ pts-=4; R.bad.push('Too thin to carry the hall.'); }
-  else pts+=6;
-  if(seats.length===1) pts-=10;
-  /* 8. does this ensemble suit the piece on the stand? */
-  const P=currentPiece(), w=P.wants||{};
-  if(w.power){ if(power<w.power[0]-0.3){ pts-=12; cap=Math.min(cap,58); R.bad.push('Far too gentle for '+P.name+'.'); }
-    else if(power>w.power[1]+0.3){ pts-=12; cap=Math.min(cap,58); R.bad.push('Much too heavy-handed for '+P.name+'.'); }
-    else { pts+=8; R.good.push('The weight suits the piece.'); } }
-  if(w.minAgility && mel.length){ const slow=mel.filter(s=>s.inst.agility<w.minAgility);
-    if(slow.length){ pts-=10; cap=Math.min(cap,55); R.bad.push(`This piece moves faster than the ${slow[0].inst.name.toLowerCase()} can.`); } }
-  if(w.needRhythm && !rhy.length){ pts-=10; cap=Math.min(cap,55); R.bad.push(P.name+' needs a beat under it.'); }
-  if(w.favour){ const n=seats.filter(s=>w.favour.includes(s.inst.sec)).length;
-    if(n>=Math.min(2,seats.length)){ pts+=8; R.good.push('Well chosen for the piece.'); }
-    else if(n===0){ pts-=8; R.bad.push('The wrong instruments entirely for this.'); } }
-  if(w.maxPlayers && seats.length>w.maxPlayers){ pts-=8; R.bad.push('Too many players — it wants space.'); }
+  const wp=w.power||[1.3,3.4], favoured=(w.favour||[]).length ? seats.filter(s=>w.favour.includes(s.inst.sec)).length : null;
+  if(power>wp[1]+0.3) fault('weight',14,56,'Much too heavy-handed for '+P.name+'.');
+  else if(power<wp[0]-0.3) fault('weight',14,56,'Far too gentle for '+P.name+'.');
+  else praise(8,'The weight suits the piece.');
+  if(favoured===0) fault('fit',14,52,'The wrong instruments entirely for this.');
+  else if(favoured!==null && favoured>=Math.min(2,seats.length)) praise(8,'Well chosen for the piece.');
+  praise(Math.min(10,(nsec-1)*4), nsec>=3?'The sections blend well.':null);
+  if((secs.Brass||0)>=3 && !(w.favour||[]).includes('Brass')) fault('blend',8,62,'All brass — it blares.');
+
+  /* 6. size */
+  if(w.maxPlayers && seats.length>w.maxPlayers) fault('size',8,null,'Too many players — it wants space.');
+  if(small && !w.maxPlayers) pts-=6;
+
   const score=Math.max(0,Math.min(cap,Math.round(pts)));
-  const stars = score>=74?3 : score>=52?2 : 1;
+  let stars = score>=74?3 : score>=52?2 : 1;
+  if(R.bad.length>0) stars=Math.min(stars,2);              // three stars means nothing to complain about
   return { stars, score, R, name:nameEnsemble(seats,stars) };
 }
 function nameEnsemble(seats, stars){
@@ -890,8 +901,13 @@ function renderSeats(){
   for(let i=0;i<5;i++){ const d=document.createElement('button'); d.className='slot'+(seats[i]?' full '+seats[i].desk:'');
     if(seats[i]){ const im=document.createElement('img'); im.src=instSprite(seats[i].inst,36); im.className='px'; d.appendChild(im);
       const t=document.createElement('i'); t.textContent=DESKS.find(x=>x.id===seats[i].desk).name[0]; d.appendChild(t);
+      const x=document.createElement('u'); x.textContent='✕'; x.title='Send this player off'; d.appendChild(x);   // tap to take a player back
+      d.title=seats[i].inst.name+' — tap to send them off';
       d.addEventListener('click', ()=>removeSeat(i)); }
+    else d.title='Empty chair';
     w.appendChild(d); }
+  el.clearBtn.style.visibility=seats.length?'visible':'hidden';
+  el.hint.textContent=seats.length? 'Tap a player to send them off' : 'Choose a desk, then tap an instrument to seat a player';
   el.playBtn.disabled=!seats.length||busy;
   el.playBtn.textContent='Perform'+(seats.length?' ('+seats.length+')':'');
 }
@@ -932,6 +948,8 @@ function loop(){ requestAnimationFrame(loop); const now=performance.now(); const
 async function save(){ await Store.set(KEY, Object.assign({v:1}, state)); }
 el.btnStart.addEventListener('click', ()=>{ started=true; el.start.classList.add('hidden'); el.app.classList.remove('hidden');
   Voices.init(); renderBook(); renderSeats(); updateHud(); });
+el.clearBtn.addEventListener('click', ()=>{ if(busy) return;
+  while(seats.length) removeSeat(seats.length-1); });
 el.playBtn.addEventListener('click', perform);
 canvas.addEventListener('pointerdown', ()=>{                       // impatient audiences may cut the performance short
   if(show && show.scene==='perform' && result){ if(Voices.ctx){ try{ Voices.master.gain.setTargetAtTime(0.0001, Voices.ctx.currentTime, 0.08); }catch(e){} }
