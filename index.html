@@ -76,6 +76,19 @@
   .mlabel{ font-size:11px; letter-spacing:2px; text-transform:uppercase; opacity:.55; margin:12px 0 4px; }
   .uirow{ display:flex; align-items:center; gap:10px; font-size:12px; opacity:.8; } .uirow input{ flex:1; }
   .served{ font-size:13px; opacity:.7; margin:2px 0 10px; font-style:italic; }
+  #setBtn{ padding:calc(9px*var(--ui)) calc(13px*var(--ui)); border-radius:10px; border:2px solid var(--gold);
+    background:var(--panel); color:var(--cream); font-family:inherit; font-size:calc(14px*var(--ui)); cursor:pointer; }
+  #brief{ align-self:center; max-width:min(92vw,620px); background:rgba(28,16,22,.9); border:2px solid rgba(224,180,92,.5);
+    border-radius:10px; padding:calc(7px*var(--ui)) calc(14px*var(--ui)); font-size:calc(13px*var(--ui)); font-style:italic; text-align:center; }
+  #brief b{ color:var(--gold); font-style:normal; }
+  #setPanel{ position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(10,6,9,.85); z-index:26; }
+  #setPanel .card{ width:min(92vw,520px); padding:22px; max-height:92vh; overflow-y:auto; }
+  #setList{ display:grid; grid-template-columns:1fr 1fr; gap:7px; }
+  .piece{ padding:9px; border-radius:8px; border:2px solid rgba(224,180,92,.5); background:rgba(0,0,0,.3);
+    color:var(--cream); font-family:inherit; cursor:pointer; text-align:left; line-height:1.2; }
+  .piece.on{ background:var(--gold); color:#2a1a08; } .piece b{ display:block; font-size:14px; }
+  .piece small{ font-size:11px; opacity:.7; font-style:italic; }
+  @media (max-width:560px){ #setList{ grid-template-columns:1fr; } }
   #dbg{ position:fixed; left:8px; bottom:8px; font:11px monospace; color:#ff9a9a; z-index:50; }
 </style>
 </head>
@@ -84,17 +97,19 @@
 <div id="start"><div class="card">
   <h1>LITTLE MAESTRO</h1>
   <div class="sub">Seat the players. See what they make.</div>
-  <p style="font-size:13px;opacity:.7"><b id="instTotal">0</b> instruments · three desks · five chairs</p>
+  <p style="font-size:13px;opacity:.7"><b id="instTotal">0</b> instruments · <b id="pieceTotal">0</b> pieces · five chairs</p>
   <button id="btnStart" class="bigbtn">Raise the curtain</button>
   <a id="homeLink" href="../" style="display:none;margin-top:10px;font-size:13px;color:#e0b45c;text-decoration:none">🕹️ Back to the arcade</a>
 </div></div>
 <div id="app" class="hidden">
   <div id="topRow">
+    <button id="setBtn">🎼 Set list</button>
     <div id="desks"></div><div class="spacer"></div>
     <div id="starRow">☆☆☆</div>
     <button id="bookBtn">Repertoire (<span id="bookCount">0</span>)</button>
     <button id="uiBtn">☰</button>
   </div>
+  <div id="brief"></div>
   <div id="bottom">
     <div id="seats"></div>
     <button id="playBtn" class="bigbtn" disabled>Perform</button>
@@ -107,6 +122,11 @@
   <button id="continueBtn" class="bigbtn">Take it to the hall</button>
 </div></div>
 <div id="card" class="hidden"><div class="card"><div id="cardBody"></div><button id="againBtn" class="bigbtn" style="margin-top:14px">New programme</button></div></div>
+<div id="setPanel" class="hidden"><div class="card">
+  <h1 style="font-size:22px">SET LIST</h1>
+  <div id="setList"></div>
+  <button id="setClose" class="bigbtn" style="margin-top:12px">To the stage</button>
+</div></div>
 <div id="repertoire" class="hidden"><div class="card"><h1 style="font-size:22px">REPERTOIRE</h1><div id="repBody"></div><button id="repClose" class="bigbtn" style="margin-top:12px">Back</button></div></div>
 <div id="uiPanel" class="hidden"><div class="card"><h1 style="font-size:22px">MENU</h1>
   <div class="mlabel">Button size</div>
@@ -145,7 +165,8 @@ const el = { app:$('app'), start:$('start'), desks:$('desks'), seats:$('seats'),
   titleCard:$('titleCard'), pieceName:$('pieceName'), pieceNew:$('pieceNew'), continueBtn:$('continueBtn'),
   card:$('card'), cardBody:$('cardBody'), againBtn:$('againBtn'), repertoire:$('repertoire'), repBody:$('repBody'), repClose:$('repClose'),
   uiBtn:$('uiBtn'), uiPanel:$('uiPanel'), uiRange:$('uiRange'), uiVal:$('uiVal'), uiAuto:$('uiAuto'), uiClose:$('uiClose'),
-  btnStart:$('btnStart'), instTotal:$('instTotal'), dbg:$('dbg') };
+  btnStart:$('btnStart'), instTotal:$('instTotal'), dbg:$('dbg'),
+  setBtn:$('setBtn'), setPanel:$('setPanel'), setList:$('setList'), setClose:$('setClose'), brief:$('brief'), pieceTotal:$('pieceTotal') };
 const mem = {};
 const Store = {
   async get(k){
@@ -217,6 +238,105 @@ const bursts=[]; for(let i=0;i<8;i++) bursts.push(new Burst(20)); let burstIdx=0
 function burst(x,y,z,color,spread,size,up,life){ const b=bursts[burstIdx++%bursts.length]; b.fire(x,y,z,color,spread||1,size||0.3); if(life){ b.life=b.max=life; } }
 
 /* ================================================================
+   THE REPERTOIRE — ten original pieces, written in the idioms of
+   game music rather than borrowed from it.
+   Each carries a brief: what this piece needs from your players.
+   4 bars of material, played twice.
+   ================================================================ */
+const PIECES=[
+  { id:'overworld', name:'Overworld Skip', style:'bright and bouncing', bpm:150, feel:'skip',
+    brief:'Light and quick. Give me a nimble tune and something to bounce along with.',
+    wants:{ power:[1.2,3.0], minAgility:2, needRhythm:true, favour:['Woodwind','Keys','Strings'] },
+    chords:[[60,'maj'],[65,'maj'],[67,'maj'],[60,'maj']],
+    melody:[
+      [72,-1,76,-1,79,-1,76,-1,72,-1,74,-1,76,-1,-1,-1],
+      [77,-1,-1,-1,76,-1,74,-1,72,-1,-1,-1,69,-1,-1,-1],
+      [74,-1,79,-1,81,-1,-1,-1,83,-1,81,-1,79,-1,76,-1],
+      [72,-1,-1,-1,-1,-1,-1,-1,67,-1,-1,-1,-1,-1,-1,-1] ] },
+  { id:'fanfare', name:"Hero's Fanfare", style:'brass and daylight', bpm:112, feel:'noble',
+    brief:'Announce something. This wants brass and weight, not whispering.',
+    wants:{ power:[2.6,4.0], minAgility:1, needRhythm:false, favour:['Brass','Percussion'] },
+    chords:[[60,'maj'],[55,'maj'],[65,'maj'],[60,'maj']],
+    melody:[
+      [67,-1,-1,67,72,-1,-1,-1,76,-1,-1,-1,-1,-1,-1,-1],
+      [74,-1,-1,74,79,-1,-1,-1,76,-1,-1,-1,72,-1,-1,-1],
+      [77,-1,-1,-1,76,-1,-1,-1,74,-1,72,-1,69,-1,-1,-1],
+      [72,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,0,0,0,0] ] },
+  { id:'waltz', name:'Moonlit Waltz', style:'slow and turning', bpm:132, feel:'waltz',
+    brief:'Gentle, please. Strings and something soft — no brass bands.',
+    wants:{ power:[1.0,2.4], minAgility:1, needRhythm:false, favour:['Strings','Keys','Voices'] },
+    chords:[[57,'min'],[62,'min'],[64,'min'],[57,'min']],
+    melody:[
+      [69,-1,-1,72,-1,-1,76,-1,-1,74,-1,-1,72,-1,-1,-1],
+      [74,-1,-1,77,-1,-1,81,-1,-1,79,-1,-1,77,-1,-1,-1],
+      [76,-1,-1,79,-1,-1,83,-1,-1,81,-1,-1,79,-1,76,-1],
+      [72,-1,-1,-1,71,-1,-1,-1,69,-1,-1,-1,-1,-1,-1,-1] ] },
+  { id:'boss', name:'Boss Assault', style:'loud and hammering', bpm:168, feel:'drive',
+    brief:'Frighten me. Low, loud and relentless — and keep the pulse hard.',
+    wants:{ power:[3.0,4.0], minAgility:1, needRhythm:true, favour:['Brass','Percussion'] },
+    chords:[[50,'min'],[50,'min'],[55,'maj'],[57,'maj']],
+    melody:[
+      [62,-1,62,-1,65,-1,62,-1,69,-1,67,-1,65,-1,62,-1],
+      [62,-1,62,-1,65,-1,62,-1,70,-1,69,-1,65,-1,62,-1],
+      [67,-1,-1,-1,71,-1,-1,-1,74,-1,-1,-1,71,-1,-1,-1],
+      [69,-1,-1,-1,-1,-1,-1,-1,62,-1,-1,-1,-1,-1,-1,-1] ] },
+  { id:'underwater', name:'Beneath the Waves', style:'slow and drifting', bpm:104, feel:'drift',
+    brief:'Weightless. Airy voices high up, and nothing that thumps.',
+    wants:{ power:[1.0,2.2], minAgility:2, needRhythm:false, favour:['Woodwind','Keys','Voices'] },
+    chords:[[65,'maj'],[62,'min'],[67,'min'],[60,'maj']],
+    melody:[
+      [77,-1,-1,-1,81,-1,-1,-1,84,-1,-1,-1,81,-1,-1,-1],
+      [79,-1,-1,-1,77,-1,-1,-1,74,-1,-1,-1,-1,-1,-1,-1],
+      [74,-1,-1,-1,79,-1,-1,-1,82,-1,-1,-1,79,-1,-1,-1],
+      [77,-1,-1,-1,-1,-1,-1,-1,72,-1,-1,-1,-1,-1,-1,-1] ] },
+  { id:'village', name:'Village Green', style:'folk and open', bpm:126, feel:'skip',
+    brief:'Something the whole town can hum. Reeds and a steady foot.',
+    wants:{ power:[1.4,3.0], minAgility:2, needRhythm:true, favour:['Woodwind','Strings'] },
+    chords:[[62,'min'],[60,'maj'],[65,'maj'],[62,'min']],
+    melody:[
+      [74,-1,76,-1,77,-1,79,-1,77,-1,76,-1,74,-1,-1,-1],
+      [72,-1,74,-1,76,-1,-1,-1,74,-1,-1,-1,72,-1,-1,-1],
+      [77,-1,79,-1,81,-1,79,-1,77,-1,76,-1,74,-1,-1,-1],
+      [74,-1,-1,-1,-1,-1,-1,-1,69,-1,-1,-1,-1,-1,-1,-1] ] },
+  { id:'sky', name:'Sky Fortress', style:'fast and heroic', bpm:162, feel:'drive',
+    brief:'Full sail. Everything moving, and a floor under it.',
+    wants:{ power:[2.2,3.8], minAgility:2, needRhythm:true, favour:['Brass','Strings','Percussion'] },
+    chords:[[57,'min'],[64,'maj'],[65,'maj'],[55,'maj']],
+    melody:[
+      [69,-1,72,-1,76,-1,81,-1,79,-1,76,-1,72,-1,69,-1],
+      [71,-1,74,-1,78,-1,83,-1,81,-1,78,-1,74,-1,71,-1],
+      [77,-1,-1,81,-1,-1,84,-1,-1,81,-1,-1,77,-1,-1,-1],
+      [76,-1,-1,-1,74,-1,-1,-1,69,-1,-1,-1,-1,-1,-1,-1] ] },
+  { id:'cavern', name:'Crystal Cavern', style:'sparse and glittering', bpm:96, feel:'drift',
+    brief:'Space and echo. A few bright points of light, nothing crowded.',
+    wants:{ power:[1.0,2.2], minAgility:2, needRhythm:false, favour:['Keys','Percussion','Woodwind'], maxPlayers:3 },
+    chords:[[57,'min'],[53,'maj'],[55,'maj'],[57,'min']],
+    melody:[
+      [81,-1,-1,-1,-1,-1,84,-1,-1,-1,-1,-1,88,-1,-1,-1],
+      [86,-1,-1,-1,-1,-1,81,-1,-1,-1,-1,-1,-1,-1,-1,-1],
+      [79,-1,-1,-1,-1,-1,83,-1,-1,-1,-1,-1,86,-1,-1,-1],
+      [81,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,0,0,0,0] ] },
+  { id:'parade', name:'Victory Parade', style:'a march, chest out', bpm:120, feel:'march',
+    brief:'Down the high street. Snap on the beat and brass on top.',
+    wants:{ power:[2.4,4.0], minAgility:1, needRhythm:true, favour:['Brass','Percussion'] },
+    chords:[[60,'maj'],[60,'maj'],[67,'maj'],[60,'maj']],
+    melody:[
+      [72,-1,-1,-1,72,-1,74,-1,76,-1,-1,-1,76,-1,-1,-1],
+      [79,-1,-1,-1,76,-1,74,-1,72,-1,-1,-1,-1,-1,-1,-1],
+      [74,-1,-1,-1,74,-1,76,-1,79,-1,-1,-1,79,-1,-1,-1],
+      [76,-1,-1,-1,74,-1,72,-1,72,-1,-1,-1,0,0,0,0] ] },
+  { id:'chase', name:'The Chase', style:'headlong', bpm:180, feel:'drive',
+    brief:'Do not let it stop. Only players who can actually run.',
+    wants:{ power:[1.6,3.4], minAgility:3, needRhythm:true, favour:['Strings','Woodwind','Percussion'] },
+    chords:[[52,'min'],[50,'maj'],[55,'maj'],[52,'min']],
+    melody:[
+      [64,-1,67,-1,71,-1,67,-1,64,-1,67,-1,71,-1,74,-1],
+      [74,-1,72,-1,71,-1,69,-1,67,-1,66,-1,64,-1,62,-1],
+      [67,-1,71,-1,74,-1,79,-1,76,-1,74,-1,71,-1,67,-1],
+      [64,-1,-1,-1,-1,-1,-1,-1,0,0,0,0,0,0,0,0] ] },
+];
+
+/* ================================================================
    LITTLE MAESTRO — instruments, voices, and the arrangement engine
    ================================================================ */
 /* wave: how the voice is synthesised.  env: how a note starts and stops.
@@ -270,7 +390,7 @@ const REG_ORDER={ bass:0, tenor:1, alto:2, treble:3 };
 /* ================================================================
    the piece: one progression, three parts, any number of voices
    ================================================================ */
-const PIECE={ bpm:132, bars:8,
+let PIECE={ bpm:132, bars:8,
   /* i  VI  III  VII | i  VI  iv  V  — a decent minor journey */
   chords:[ [57,'min'], [53,'maj'], [60,'maj'], [55,'maj'], [57,'min'], [53,'maj'], [50,'min'], [52,'maj'] ],
   melody:[
@@ -346,11 +466,22 @@ const Voices={
 /* ================================================================
    the arrangement: turn the seated players into scheduled notes
    ================================================================ */
+let piece=null;                                    // the piece currently on the stand
+function setPiece(p){ piece=p; }
+function currentPiece(){ return piece||PIECES[0]; }
+const FEEL={ skip:{0:[0,8],1:[0,4,8,12],2:[0,3,6,8,11,14],3:[0,2,4,6,8,10,12,14]},
+             march:{0:[0,8],1:[0,4,8,12],2:[0,4,6,8,12,14],3:[0,2,4,6,8,10,12,14]},
+             waltz:{0:[0],1:[0,6,12],2:[0,4,6,10,12],3:[0,2,6,8,12,14]},
+             drive:{0:[0,8],1:[0,4,8,12],2:[0,2,4,6,8,10,12,14],3:[0,1,2,4,6,8,10,12,14,15]},
+             drift:{0:[0],1:[0,8],2:[0,6,12],3:[0,4,8,12]},
+             noble:{0:[0],1:[0,8],2:[0,6,8,14],3:[0,3,6,8,11,14]} };
 function arrange(seats){                     // seats: [{inst, desk}]
-  const step=60/PIECE.bpm/4, notes=[];
+  const P=currentPiece(), BARS=8;
+  const step=60/P.bpm/4, notes=[];
   const mel=seats.filter(s=>s.desk==='melody'), har=seats.filter(s=>s.desk==='harmony'), rhy=seats.filter(s=>s.desk==='rhythm');
-  for(let bar=0; bar<PIECE.bars; bar++){
-    const t0=bar*16*step, [root,q]=PIECE.chords[bar], line=PIECE.melody[bar], tones=chordTones(root,q);
+  for(let bar=0; bar<BARS; bar++){
+    const m=bar%P.chords.length;
+    const t0=bar*16*step, [root,q]=P.chords[m], line=P.melody[m], tones=chordTones(root,q);
     /* melody: everyone on the tune plays it, doublers an octave apart so they don't smear */
     mel.forEach((s,i)=>{
       for(let k=0;k<16;k++){ const m=line[k]; if(m<=0) continue;
@@ -366,14 +497,14 @@ function arrange(seats){                     // seats: [{inst, desk}]
     });
     /* rhythm: pitched players outline the root, drums keep time */
     rhy.forEach(s=>{
-      const pattern=PIECE.beats[Math.min(3, s.inst.agility)];
+      const pattern=(FEEL[P.feel]||FEEL.skip)[Math.min(3, s.inst.agility)];
       for(const k of pattern){
         if(s.inst.wave==='drum') notes.push({ inst:s.inst, midi:0, t:t0+k*step, dur:step, vol:k===0?0.5:0.34 });
         else notes.push({ inst:s.inst, midi:root, t:t0+k*step, dur:step*0.8, vol:0.26 });
       }
     });
   }
-  return { notes, length:PIECE.bars*16*step };
+  return { notes, length:BARS*16*step };
 }
 function performPiece(seats, onDone){
   Voices.init(); if(!Voices.ctx) return 0;
@@ -403,7 +534,8 @@ function judgeEnsemble(seats){
   pts += Math.min(14,(regs.size-1)*6);
   if(regs.size>=3) R.good.push('The sound is spread from bass to treble.');
   const lows=seats.filter(s=>s.inst.reg==='bass');
-  if(!lows.length){ pts-=8; R.bad.push('There is no floor under it.'); }
+  const airy=['drift'].includes(currentPiece().feel);
+  if(!lows.length && !airy){ pts-=8; R.bad.push('There is no floor under it.'); }
   if(lows.length>=3){ pts-=10; cap=Math.min(cap,55); R.bad.push('Muddy — too much down in the cellar.'); }
   /* 4. does anything keep time */
   if(!rhy.length){ pts-=8; R.bad.push('It has no pulse.'); } else { pts+=8; R.good.push('The rhythm drives it along.'); }
@@ -416,29 +548,40 @@ function judgeEnsemble(seats){
   const nsec=Object.keys(secs).length;
   pts += Math.min(10,(nsec-1)*4);
   if(nsec>=3) R.good.push('The sections blend well.');
-  if((secs.Brass||0)>=3){ pts-=8; cap=Math.min(cap,62); R.bad.push('All brass — it blares.'); }
+  const wantsBrass=(currentPiece().wants||{}).favour||[];
+  if((secs.Brass||0)>=3 && !wantsBrass.includes('Brass')){ pts-=8; cap=Math.min(cap,62); R.bad.push('All brass — it blares.'); }
   /* 7. weight: a wall of loud instruments with nothing delicate */
   const power=seats.reduce((a,s)=>a+s.inst.power,0)/seats.length;
   if(power>3.4){ pts-=6; R.bad.push('Relentlessly loud.'); }
   else if(power<1.3){ pts-=4; R.bad.push('Too thin to carry the hall.'); }
   else pts+=6;
   if(seats.length===1) pts-=10;
+  /* 8. does this ensemble suit the piece on the stand? */
+  const P=currentPiece(), w=P.wants||{};
+  if(w.power){ if(power<w.power[0]-0.3){ pts-=12; cap=Math.min(cap,58); R.bad.push('Far too gentle for '+P.name+'.'); }
+    else if(power>w.power[1]+0.3){ pts-=12; cap=Math.min(cap,58); R.bad.push('Much too heavy-handed for '+P.name+'.'); }
+    else { pts+=8; R.good.push('The weight suits the piece.'); } }
+  if(w.minAgility && mel.length){ const slow=mel.filter(s=>s.inst.agility<w.minAgility);
+    if(slow.length){ pts-=10; cap=Math.min(cap,55); R.bad.push(`This piece moves faster than the ${slow[0].inst.name.toLowerCase()} can.`); } }
+  if(w.needRhythm && !rhy.length){ pts-=10; cap=Math.min(cap,55); R.bad.push(P.name+' needs a beat under it.'); }
+  if(w.favour){ const n=seats.filter(s=>w.favour.includes(s.inst.sec)).length;
+    if(n>=Math.min(2,seats.length)){ pts+=8; R.good.push('Well chosen for the piece.'); }
+    else if(n===0){ pts-=8; R.bad.push('The wrong instruments entirely for this.'); } }
+  if(w.maxPlayers && seats.length>w.maxPlayers){ pts-=8; R.bad.push('Too many players — it wants space.'); }
   const score=Math.max(0,Math.min(cap,Math.round(pts)));
   const stars = score>=74?3 : score>=52?2 : 1;
   return { stars, score, R, name:nameEnsemble(seats,stars) };
 }
 function nameEnsemble(seats, stars){
-  if(stars===1 && seats.length>=4) return 'Cacophony';
-  const secs={}; for(const s of seats) secs[s.inst.sec]=(secs[s.inst.sec]||0)+1;
+  const P=currentPiece();
+  if(stars===1) return P.name+' (a shambles)';
   const lead=seats.find(s=>s.desk==='melody');
-  const top=Object.entries(secs).sort((a,b)=>b[1]-a[1])[0][0];
   const power=seats.reduce((a,s)=>a+s.inst.power,0)/seats.length;
   const bright=seats.reduce((a,s)=>a+s.inst.bright,0)/seats.length;
-  const form = seats.filter(s=>s.desk==='rhythm').length>=2 ? 'March'
-    : seats.length<=2 ? 'Duet' : power>3 ? 'Overture' : bright>2.8 ? 'Serenade' : 'Nocturne';
   const adj = power>3.2?'Thunderous' : bright>3?'Radiant' : power<1.6?'Tender' : bright<1.6?'Solemn' : 'Noble';
-  return [adj, lead?lead.inst.name:top, form].join(' ');
+  return `${P.name} — ${adj}${lead?', led by '+lead.inst.name:''}`;
 }
+
 
 
 /* ================================================================
@@ -461,6 +604,13 @@ const SKIN=[0xe8c9a0,0xd8ab82,0xc99a72,0xefd4b0], HAIR=[0x2f2a26,0x4a3a2a,0x6a5a
 /* ---- one seated musician, holding the right thing ---- */
 function makePlayer(inst, idx){
   const g=grp(); const skin=flatM(SKIN[idx%4]), suit=flatM(0x1e2230), shirt=flatM(0xf2efe6);
+  if(inst.sec!=='Percussion' && inst.sec!=='Keys'){                                        // a stand with sheet music
+    const st=grp(0,0,1.05); g.add(st);
+    st.add(CY(0.05,0.07,1.35, flatM(0x2a2a2e), 0,0.68,0));
+    st.add(CY(0.3,0.3,0.05, flatM(0x2a2a2e), 0,0.03,0,10));
+    const bd=B(0.9,0.62,0.05, flatM(0x22242a), 0,1.5,0); bd.rotation.x=-0.42; st.add(bd);
+    const pg=B(0.78,0.54,0.03, flatM(0xf4f2ea), 0,1.53,0.06); pg.rotation.x=-0.42; st.add(pg);
+    for(let i=0;i<4;i++){ const ln=B(0.6,0.02,0.01, flatM(0x9a9a9a), 0,1.62-i*0.1,0.09); ln.rotation.x=-0.42; st.add(ln); } }
   g.add(B(0.9,0.14,0.9, WOOD_D, 0,0.75,0));                                   // chair
   g.add(B(0.9,0.9,0.12, WOOD_D, 0,1.2,-0.42));
   for(const sx of [-1,1]) for(const sz of [-1,1]) g.add(B(0.09,0.75,0.09, WOOD_D, sx*0.38,0.38,sz*0.38));
@@ -531,6 +681,9 @@ function buildStage(){
   podium.add(B(2.6,0.5,2.2, flatM(WOOD_D), 0,0.25,0));
   podium.add(B(0.5,1.2,0.5, flatM(WOOD_D), 0,1.1,-0.6));
   { const _o=B(1.2,0.1,0.8, flatM(WOOD), 0,1.7,-0.6); _o.rotation.x=-0.5; podium.add(_o); }
+  for(let i=0;i<14;i++){ const fl=grp(-11+i*1.7,0,7.6); stage.add(fl);                      // footlights along the edge
+    fl.add(CY(0.22,0.26,0.3, flatM(0x2a2018), 0,0.15,0));
+    fl.add(SP(0.16, new THREE.MeshBasicMaterial({ color:0xffe6b0 }), 0,0.34,0.06)); }
   for(let i=0;i<5;i++){ const m=grp(-4.4+i*2.2, 0, -1.2 + (i%2)*1.6); stage.add(m); seatMarks.push(m);
     m.add(CY(0.62,0.62,0.05, flatM(0x6a4a2c,{transparent:true,opacity:0.5}), 0,0.03,0,16)); }
   const spot=new THREE.SpotLight(0xfff0d0, 1.3, 40, 0.7, 0.4); spot.position.set(0,16,8); spot.target.position.set(0,1,-1);
@@ -698,7 +851,15 @@ function updateShow(dt, t){
 }
 
 /* ---- the instrument book ---- */
-let sectionTab=SECTIONS[0];
+let sectionTab=SECTIONS[0]; let pieceIdx=0;
+function renderSetList(){ const w=el.setList; w.innerHTML='';
+  PIECES.forEach((p,i)=>{ const b=document.createElement('button'); b.className='piece'+(i===pieceIdx?' on':'');
+    b.innerHTML='<b>'+esc(p.name)+'</b><small>'+esc(p.style)+'</small>';
+    b.addEventListener('click', ()=>{ if(busy) return; pieceIdx=i; setPiece(PIECES[i]);
+      renderSetList(); renderBrief();                       // update first: a sound failure must not block the interface
+      try{ Snd.tap(); }catch(e){} }); w.appendChild(b); });
+}
+function renderBrief(){ const p=PIECES[pieceIdx]; el.brief.innerHTML='<b>'+esc(p.name)+'</b> — '+esc(p.brief); }
 function instSprite(inst, size){
   const c=document.createElement('canvas'); c.width=c.height=size; const x=c.getContext('2d'); const S=size/16;
   const col={ Strings:'#b5772f', Woodwind:'#5f7f8a', Brass:'#d0a63c', Percussion:'#9a6a4a', Keys:'#e6e2d6', Voices:'#c98aa0' }[inst.sec];
@@ -780,6 +941,8 @@ canvas.addEventListener('pointerdown', ()=>{                       // impatient 
     if(isNew&&result.stars>0) state.book.push(result.name); } });
 el.continueBtn.addEventListener('click', toTheHall);
 el.againBtn.addEventListener('click', again);
+el.setBtn.addEventListener('click', ()=>{ el.setPanel.classList.remove('hidden'); renderSetList(); Snd.tap(); });
+el.setClose.addEventListener('click', ()=>{ el.setPanel.classList.add('hidden'); });
 el.bookBtn.addEventListener('click', ()=>{ el.repertoire.classList.remove('hidden');
   el.repBody.innerHTML=state.book.length? state.book.map(n=>`<div class="rec">${esc(n)}</div>`).join('') : '<div class="rec dim">Nothing yet. Seat some players!</div>'; });
 el.repClose.addEventListener('click', ()=>el.repertoire.classList.add('hidden'));
@@ -799,7 +962,8 @@ window.LittleMaestro={ state, INSTRUMENTS, SECTIONS, DESKS, judgeEnsemble, arran
   window.LittleMaestro.critic=critic;
   for(const d of DESKS){ const b=document.createElement('button'); b.dataset.d=d.id; b.className=(d.id==='melody'?'on':'');
     b.innerHTML=esc(d.name)+'<small>'+esc(d.blurb)+'</small>'; b.addEventListener('click', ()=>pickDesk(d.id)); el.desks.appendChild(b); }
-  el.instTotal.textContent=Object.keys(INSTRUMENTS).length;
+  el.instTotal.textContent=Object.keys(INSTRUMENTS).length; el.pieceTotal.textContent=PIECES.length;
+  setPiece(PIECES[0]); renderSetList(); renderBrief();
   requestAnimationFrame(loop);
 })();
 
