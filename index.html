@@ -51,7 +51,14 @@
   .slot.full.harmony{ border-color:#6fa8c9; } .slot.full.rhythm{ border-color:#c98a5a; }
   .slot i{ position:absolute; bottom:1px; right:3px; font-size:calc(10px*var(--ui)); font-style:normal; opacity:.75; }
   .slot img{ width:calc(36px*var(--ui)); height:calc(36px*var(--ui)); }
-  #playBtn{ width:min(80vw, calc(300px*var(--ui))); }
+  #btnRow{ display:flex; gap:8px; align-items:stretch; }
+  #rehearseBtn{ padding:calc(15px*var(--ui)) calc(18px*var(--ui)); border-radius:10px; border:2px solid var(--gold);
+    background:transparent; color:var(--gold); font-family:inherit; font-size:calc(16px*var(--ui)); cursor:pointer; white-space:nowrap; }
+  #rehearseBtn:disabled{ opacity:.35; }
+  #app.rehearsing #rehearseBtn{ background:var(--gold); color:#2a1a08; }
+  #playBtn{ width:min(60vw, calc(240px*var(--ui))); }
+  #note{ min-height:1.2em; font-size:calc(12px*var(--ui)); font-style:italic; opacity:.85; text-align:center;
+    max-width:min(92vw,560px); color:var(--gold); }
   #stand{ width:min(96vw,740px); background:rgba(28,16,22,.95); border:3px solid var(--gold); border-bottom:none;
     border-radius:12px 12px 0 0; padding:6px 8px 8px; }
   #sections{ display:flex; gap:4px; overflow-x:auto; padding-bottom:6px; }
@@ -120,7 +127,8 @@
   <div id="bottom">
     <div id="hint"></div>
     <div id="seatRow"><div id="seats"></div><button id="clearBtn" title="Clear the stage">Clear</button></div>
-    <button id="playBtn" class="bigbtn" disabled>Perform</button>
+    <div id="btnRow"><button id="rehearseBtn" disabled>Rehearse</button><button id="playBtn" class="bigbtn" disabled>Perform</button></div>
+    <div id="note"></div>
     <div id="stand"><div id="sections"></div><div id="instWrap"><div id="instList"></div></div></div>
   </div>
 </div>
@@ -174,7 +182,7 @@ const el = { app:$('app'), start:$('start'), desks:$('desks'), seats:$('seats'),
   card:$('card'), cardBody:$('cardBody'), againBtn:$('againBtn'), repertoire:$('repertoire'), repBody:$('repBody'), repClose:$('repClose'),
   uiBtn:$('uiBtn'), uiPanel:$('uiPanel'), uiRange:$('uiRange'), uiVal:$('uiVal'), uiAuto:$('uiAuto'), uiClose:$('uiClose'),
   btnStart:$('btnStart'), instTotal:$('instTotal'), dbg:$('dbg'),
-  clearBtn:$('clearBtn'), hint:$('hint'), setBtn:$('setBtn'), setPanel:$('setPanel'), setList:$('setList'), setClose:$('setClose'), brief:$('brief'), pieceTotal:$('pieceTotal') };
+  clearBtn:$('clearBtn'), rehearseBtn:$('rehearseBtn'), note:$('note'), hint:$('hint'), setBtn:$('setBtn'), setPanel:$('setPanel'), setList:$('setList'), setClose:$('setClose'), brief:$('brief'), pieceTotal:$('pieceTotal') };
 const mem = {};
 const Store = {
   async get(k){
@@ -483,8 +491,8 @@ const FEEL={ skip:{0:[0,8],1:[0,4,8,12],2:[0,3,6,8,11,14],3:[0,2,4,6,8,10,12,14]
              drive:{0:[0,8],1:[0,4,8,12],2:[0,2,4,6,8,10,12,14],3:[0,1,2,4,6,8,10,12,14,15]},
              drift:{0:[0],1:[0,8],2:[0,6,12],3:[0,4,8,12]},
              noble:{0:[0],1:[0,8],2:[0,6,8,14],3:[0,3,6,8,11,14]} };
-function arrange(seats){                     // seats: [{inst, desk}]
-  const P=currentPiece(), BARS=8;
+function arrange(seats, bars){               // seats: [{inst, desk}]
+  const P=currentPiece(), BARS=bars||8;
   const step=60/P.bpm/4, notes=[];
   const mel=seats.filter(s=>s.desk==='melody'), har=seats.filter(s=>s.desk==='harmony'), rhy=seats.filter(s=>s.desk==='rhythm');
   for(let bar=0; bar<BARS; bar++){
@@ -514,9 +522,9 @@ function arrange(seats){                     // seats: [{inst, desk}]
   }
   return { notes, length:BARS*16*step };
 }
-function performPiece(seats, onDone){
+function performPiece(seats, onDone, bars){
   Voices.init(); if(!Voices.ctx) return 0;
-  const { notes, length }=arrange(seats), t0=Voices.ctx.currentTime+0.12;
+  const { notes, length }=arrange(seats, bars), t0=Voices.ctx.currentTime+0.12;
   for(const n of notes) Voices.play(n.inst, n.midi, t0+n.t, n.dur, n.vol);
   if(onDone) setTimeout(onDone, (length+0.4)*1000);
   return length;
@@ -582,6 +590,12 @@ function judgeEnsemble(seats){
   let stars = score>=74?3 : score>=52?2 : 1;
   if(R.bad.length>0) stars=Math.min(stars,2);              // three stars means nothing to complain about
   return { stars, score, R, name:nameEnsemble(seats,stars) };
+}
+function rehearsalNote(seats){
+  if(!seats.length) return 'Nobody on stage yet.';
+  const j=judgeEnsemble(seats);
+  if(!j.R.bad.length) return 'That sounds right to me. Take it to the hall.';
+  return j.R.bad[0]+ (j.R.bad.length>1 ? '  (and '+(j.R.bad.length-1)+' more thing'+(j.R.bad.length>2?'s':'')+')' : '');
 }
 function nameEnsemble(seats, stars){
   const P=currentPiece();
@@ -759,15 +773,33 @@ function seatPos(i){ return { x:-4.4+i*2.2, z:-1.2+(i%2)*1.6 }; }
 function reseat(){ players.forEach((p,i)=>{ const s=seatPos(i); p.position.set(s.x,0,s.z); p.rotation.y=(s.x)*-0.04; });
   seatMarks.forEach((m,i)=>{ m.visible=(i>=seats.length); }); }
 function addSeat(inst){
-  if(busy) return; if(seats.length>=5){ Snd.nope(); return; }
+  if(busy) return; if(rehearsing) stopRehearsal(); if(seats.length>=5){ Snd.nope(); return; }
   seats.push({ inst, desk });
   const p=makePlayer(inst, seats.length-1); stage.add(p); players.push(p); reseat();
   Snd.tap(); Voices.init(); Voices.play(inst, 69, Voices.ctx?Voices.ctx.currentTime+0.02:0, 0.4, 0.3);   // hear them warm up
   renderSeats();
 }
-function removeSeat(i){ if(busy) return; seats.splice(i,1); stage.remove(players[i]); players.splice(i,1); reseat(); Snd.tap(); renderSeats(); }
+function removeSeat(i){ if(busy) return; if(rehearsing) stopRehearsal(); seats.splice(i,1); stage.remove(players[i]); players.splice(i,1); reseat(); Snd.tap(); renderSeats(); }
 /* ---- performance ---- */
+let rehearsing=false, rehearseTimer=null;
+function stopRehearsal(){
+  rehearsing=false; if(rehearseTimer){ clearTimeout(rehearseTimer); rehearseTimer=null; }
+  if(Voices.ctx && Voices.master){ try{ Voices.master.gain.setTargetAtTime(0.0001, Voices.ctx.currentTime, 0.05); }catch(e){}
+    setTimeout(()=>{ if(Voices.master) Voices.master.gain.value=0.5; }, 300); }
+  show=null; el.rehearseBtn.textContent='Rehearse'; el.app.classList.remove('rehearsing'); renderSeats();
+}
+function rehearse(){
+  if(busy) return;
+  if(rehearsing){ stopRehearsal(); return; }
+  if(!seats.length){ Snd.nope(); return; }
+  rehearsing=true; el.rehearseBtn.textContent='Stop'; el.app.classList.add('rehearsing');
+  show={ scene:'perform', t:0 }; perfT=0; arrangement=arrange(seats, 4);      // half the piece, just to hear it
+  el.note.textContent='…';
+  const len=performPiece(seats, null, 4) || 6;
+  rehearseTimer=setTimeout(()=>{ el.note.textContent='Conductor: '+rehearsalNote(seats); stopRehearsal(); }, (len+0.3)*1000);
+}
 function perform(){
+  if(rehearsing) stopRehearsal();
   if(busy||!seats.length) return; busy=true; el.playBtn.disabled=true; el.app.classList.add('filming');
   result=judgeEnsemble(seats);
   arrangement=arrange(seats); perfT=0;
@@ -907,6 +939,7 @@ function renderSeats(){
     else d.title='Empty chair';
     w.appendChild(d); }
   el.clearBtn.style.visibility=seats.length?'visible':'hidden';
+  el.rehearseBtn.disabled=(!seats.length&&!rehearsing)||busy;
   el.hint.textContent=seats.length? 'Tap a player to send them off' : 'Choose a desk, then tap an instrument to seat a player';
   el.playBtn.disabled=!seats.length||busy;
   el.playBtn.textContent='Perform'+(seats.length?' ('+seats.length+')':'');
@@ -950,6 +983,7 @@ el.btnStart.addEventListener('click', ()=>{ started=true; el.start.classList.add
   Voices.init(); renderBook(); renderSeats(); updateHud(); });
 el.clearBtn.addEventListener('click', ()=>{ if(busy) return;
   while(seats.length) removeSeat(seats.length-1); });
+el.rehearseBtn.addEventListener('click', rehearse);
 el.playBtn.addEventListener('click', perform);
 canvas.addEventListener('pointerdown', ()=>{                       // impatient audiences may cut the performance short
   if(show && show.scene==='perform' && result){ if(Voices.ctx){ try{ Voices.master.gain.setTargetAtTime(0.0001, Voices.ctx.currentTime, 0.08); }catch(e){} }
