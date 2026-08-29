@@ -706,9 +706,11 @@ function buildStage(){
   podium.add(B(2.6,0.5,2.2, flatM(WOOD_D), 0,0.25,0));
   podium.add(B(0.5,1.2,0.5, flatM(WOOD_D), 0,1.1,-0.6));
   { const _o=B(1.2,0.1,0.8, flatM(WOOD), 0,1.7,-0.6); _o.rotation.x=-0.5; podium.add(_o); }
-  for(let i=0;i<14;i++){ const fl=grp(-11+i*1.7,0,7.6); stage.add(fl);                      // footlights along the edge
-    fl.add(CY(0.22,0.26,0.3, flatM(0x2a2018), 0,0.15,0));
-    fl.add(SP(0.16, new THREE.MeshBasicMaterial({ color:0xffe6b0 }), 0,0.34,0.06)); }
+  { const trough=grp(0,0,7.9); stage.add(trough);                                          // footlights recessed into the lip,
+    trough.add(B(28,0.34,0.7, flatM(0x241a16), 0,0.1,0));                                   // so they light the boards without
+    trough.add(B(28,0.1,0.16, flatM(0x1a1210), 0,0.3,-0.34));                               // glaring into the camera
+    for(let i=0;i<16;i++) trough.add(B(1.1,0.05,0.34, new THREE.MeshBasicMaterial({ color:0xf0d08a }), -12.4+i*1.66,0.24,0.08));
+    const glow=new THREE.PointLight(0xffd9a0, 0.5, 12); glow.position.set(0,0.6,7.4); stage.add(glow); }
   for(let i=0;i<5;i++){ const m=grp(-4.4+i*2.2, 0, -1.2 + (i%2)*1.6); stage.add(m); seatMarks.push(m);
     m.add(CY(0.62,0.62,0.05, flatM(0x6a4a2c,{transparent:true,opacity:0.5}), 0,0.03,0,16)); }
   const spot=new THREE.SpotLight(0xfff0d0, 1.3, 40, 0.7, 0.4); spot.position.set(0,16,8); spot.target.position.set(0,1,-1);
